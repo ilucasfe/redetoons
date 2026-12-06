@@ -3,9 +3,7 @@ package com.redetoons.tv;
 import android.annotation.SuppressLint;
 import android.graphics.Color;
 import android.os.Bundle;
-import android.os.SystemClock;
 import android.view.KeyEvent;
-import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
@@ -26,11 +24,6 @@ public class MainActivity extends AppCompatActivity {
     private View customView;
     private WebChromeClient.CustomViewCallback customViewCallback;
 
-    private View cursorView;
-    private float cursorX = 400f;
-    private float cursorY = 300f;
-    private static final float CURSOR_STEP = 35f;
-
     @SuppressLint("SetJavaScriptEnabled")
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -47,6 +40,9 @@ public class MainActivity extends AppCompatActivity {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
         ));
+        webView.setFocusable(true);
+        webView.setFocusableInTouchMode(true);
+        webView.requestFocus();
 
         WebSettings settings = webView.getSettings();
         settings.setJavaScriptEnabled(true);
@@ -58,7 +54,7 @@ public class MainActivity extends AppCompatActivity {
         settings.setAllowFileAccess(true);
         settings.setJavaScriptCanOpenWindowsAutomatically(false);
         settings.setSupportMultipleWindows(false);
-        settings.setUserAgentString("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36");
+        settings.setUserAgentString("Mozilla/5.0 (Linux; Android 12; Smart TV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36");
 
         CookieManager.getInstance().setAcceptCookie(true);
         CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true);
@@ -72,6 +68,12 @@ public class MainActivity extends AppCompatActivity {
                 }
                 return true;
             }
+
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                super.onPageFinished(view, url);
+                injectStreamingDpadScript();
+            }
         });
 
         webView.setWebChromeClient(new WebChromeClient() {
@@ -84,7 +86,6 @@ public class MainActivity extends AppCompatActivity {
                 customView = view;
                 customViewCallback = callback;
                 webView.setVisibility(View.GONE);
-                cursorView.setVisibility(View.GONE);
                 rootLayout.addView(customView, new FrameLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.MATCH_PARENT
@@ -99,28 +100,104 @@ public class MainActivity extends AppCompatActivity {
                 customView = null;
                 customViewCallback.onCustomViewHidden();
                 webView.setVisibility(View.VISIBLE);
-                cursorView.setVisibility(View.VISIBLE);
+                webView.requestFocus();
                 hideSystemUI();
             }
         });
 
         rootLayout.addView(webView);
-        setupVirtualCursor();
         setContentView(rootLayout);
 
         webView.loadUrl(TARGET_URL);
     }
 
-    private void setupVirtualCursor() {
-        cursorView = new View(this);
-        int size = 28;
-        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(size, size);
-        cursorView.setLayoutParams(params);
-        cursorView.setBackgroundColor(Color.parseColor("#FF3B30"));
-        cursorView.setAlpha(0.85f);
-        cursorView.setX(cursorX);
-        cursorView.setY(cursorY);
-        rootLayout.addView(cursorView);
+    private void injectStreamingDpadScript() {
+        String js = "(function() {" +
+                "  if (window.__rtDpadInitialized) return;" +
+                "  window.__rtDpadInitialized = true;" +
+                "  const style = document.createElement('style');" +
+                "  style.id = 'rt-tv-focus-style';" +
+                "  style.textContent = `" +
+                "    .rt-tv-focused {" +
+                "      outline: 4px solid #E50914 !important;" +
+                "      outline-offset: 3px !important;" +
+                "      transform: scale(1.04) !important;" +
+                "      transition: transform 0.12s ease, outline-color 0.12s ease !important;" +
+                "      z-index: 999999 !important;" +
+                "      position: relative;" +
+                "    }`;" +
+                "  document.head.appendChild(style);" +
+                "  let currentEl = null;" +
+                "  function getFocusableElements() {" +
+                "    const selectors = 'a[href], button, [role="button"], input, select, textarea, video, [tabindex]:not([tabindex="-1"])';" +
+                "    return Array.from(document.querySelectorAll(selectors)).filter(el => {" +
+                "      const rect = el.getBoundingClientRect();" +
+                "      const st = window.getComputedStyle(el);" +
+                "      return rect.width > 12 && rect.height > 12 && st.visibility !== 'hidden' && st.display !== 'none';" +
+                "    });" +
+                "  }" +
+                "  function setFocus(el) {" +
+                "    if (!el) return;" +
+                "    if (currentEl) currentEl.classList.remove('rt-tv-focused');" +
+                "    currentEl = el;" +
+                "    currentEl.classList.add('rt-tv-focused');" +
+                "    currentEl.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });" +
+                "  }" +
+                "  function moveFocus(dir) {" +
+                "    const items = getFocusableElements();" +
+                "    if (!items.length) return false;" +
+                "    if (!currentEl || !document.body.contains(currentEl)) {" +
+                "      const inView = items.find(el => { const r = el.getBoundingClientRect(); return r.top >= 0 && r.top < window.innerHeight * 0.7; });" +
+                "      setFocus(inView || items[0]);" +
+                "      return true;" +
+                "    }" +
+                "    const curRect = currentEl.getBoundingClientRect();" +
+                "    const cx = curRect.left + curRect.width / 2;" +
+                "    const cy = curRect.top + curRect.height / 2;" +
+                "    let best = null;" +
+                "    let bestScore = Infinity;" +
+                "    for (const el of items) {" +
+                "      if (el === currentEl) continue;" +
+                "      const r = el.getBoundingClientRect();" +
+                "      const tx = r.left + r.width / 2;" +
+                "      const ty = r.top + r.height / 2;" +
+                "      const dx = tx - cx;" +
+                "      const dy = ty - cy;" +
+                "      if (dir === 'right' && dx <= 4) continue;" +
+                "      if (dir === 'left' && dx >= -4) continue;" +
+                "      if (dir === 'down' && dy <= 4) continue;" +
+                "      if (dir === 'up' && dy >= -4) continue;" +
+                "      const primary = (dir === 'left' || dir === 'right') ? Math.abs(dx) : Math.abs(dy);" +
+                "      const secondary = (dir === 'left' || dir === 'right') ? Math.abs(dy) : Math.abs(dx);" +
+                "      const score = primary + secondary * 2.2;" +
+                "      if (score < bestScore) {" +
+                "        bestScore = score;" +
+                "        best = el;" +
+                "      }" +
+                "    }" +
+                "    if (best) {" +
+                "      setFocus(best);" +
+                "      return true;" +
+                "    }" +
+                "    return false;" +
+                "  }" +
+                "  window.__rtMove = function(dir) {" +
+                "    const moved = moveFocus(dir);" +
+                "    if (!moved) {" +
+                "      if (dir === 'down') window.scrollBy({ top: 360, behavior: 'smooth' });" +
+                "      if (dir === 'up') window.scrollBy({ top: -360, behavior: 'smooth' });" +
+                "    }" +
+                "  };" +
+                "  window.__rtClick = function() {" +
+                "    if (currentEl && document.body.contains(currentEl)) {" +
+                "      currentEl.click();" +
+                "      return true;" +
+                "    }" +
+                "    return false;" +
+                "  };" +
+                "  setTimeout(() => { if (!currentEl) moveFocus('down'); }, 600);" +
+                "})();";
+        webView.evaluateJavascript(js, null);
     }
 
     @Override
@@ -134,29 +211,25 @@ public class MainActivity extends AppCompatActivity {
         }
 
         if (event.getAction() == KeyEvent.ACTION_DOWN) {
-            int maxWidth = rootLayout.getWidth() > 0 ? rootLayout.getWidth() - 30 : 1280;
-            int maxHeight = rootLayout.getHeight() > 0 ? rootLayout.getHeight() - 30 : 720;
-
             switch (event.getKeyCode()) {
                 case KeyEvent.KEYCODE_DPAD_UP:
-                    cursorY = Math.max(0, cursorY - CURSOR_STEP);
-                    updateCursorPosition();
+                    webView.evaluateJavascript("window.__rtMove && window.__rtMove('up');", null);
                     return true;
                 case KeyEvent.KEYCODE_DPAD_DOWN:
-                    cursorY = Math.min(maxHeight, cursorY + CURSOR_STEP);
-                    updateCursorPosition();
+                    webView.evaluateJavascript("window.__rtMove && window.__rtMove('down');", null);
                     return true;
                 case KeyEvent.KEYCODE_DPAD_LEFT:
-                    cursorX = Math.max(0, cursorX - CURSOR_STEP);
-                    updateCursorPosition();
+                    webView.evaluateJavascript("window.__rtMove && window.__rtMove('left');", null);
                     return true;
                 case KeyEvent.KEYCODE_DPAD_RIGHT:
-                    cursorX = Math.min(maxWidth, cursorX + CURSOR_STEP);
-                    updateCursorPosition();
+                    webView.evaluateJavascript("window.__rtMove && window.__rtMove('right');", null);
                     return true;
                 case KeyEvent.KEYCODE_DPAD_CENTER:
                 case KeyEvent.KEYCODE_ENTER:
-                    simulateTouch(cursorX + 14, cursorY + 14);
+                    webView.evaluateJavascript(
+                            "if (!window.__rtClick || !window.__rtClick()) { " +
+                            "  const v = document.querySelector('video'); if (v) { v.paused ? v.play() : v.pause(); } " +
+                            "}", null);
                     return true;
                 case KeyEvent.KEYCODE_BACK:
                     if (webView.canGoBack()) {
@@ -167,26 +240,6 @@ public class MainActivity extends AppCompatActivity {
             }
         }
         return super.dispatchKeyEvent(event);
-    }
-
-    private void updateCursorPosition() {
-        cursorView.setX(cursorX);
-        cursorView.setY(cursorY);
-        if (cursorY >= rootLayout.getHeight() - 60) {
-            webView.scrollBy(0, 120);
-        } else if (cursorY <= 40) {
-            webView.scrollBy(0, -120);
-        }
-    }
-
-    private void simulateTouch(float x, float y) {
-        long downTime = SystemClock.uptimeMillis();
-        MotionEvent downEvent = MotionEvent.obtain(downTime, downTime, MotionEvent.ACTION_DOWN, x, y, 0);
-        MotionEvent upEvent = MotionEvent.obtain(downTime, downTime + 50, MotionEvent.ACTION_UP, x, y, 0);
-        webView.dispatchTouchEvent(downEvent);
-        webView.dispatchTouchEvent(upEvent);
-        downEvent.recycle();
-        upEvent.recycle();
     }
 
     private void hideSystemUI() {

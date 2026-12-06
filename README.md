@@ -1,3 +1,3 @@
 # RedeToons TV (Android / TV Box)
 
-Projeto Android atualizado com ícone e banner personalizados **RT** (preto, branco e vermelho) para rodar `https://redetoons.co/` em modo paisagem, ecrã inteiro e com cursor virtual para comando de TV.
+Projeto Android (`v1.2`) com navegação via D-pad no estilo app de streaming (destaque visual no item selecionado, rolagem suave e botão OK/Enter para abrir), além do ícone e banner personalizados **RT**.
