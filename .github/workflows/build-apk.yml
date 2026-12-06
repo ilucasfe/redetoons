@@ -19,7 +19,14 @@ jobs:
           distribution: 'temurin'
 
       - name: Configurar Android SDK
-        uses: android-actions/setup-android@v3
+        run: |
+          mkdir -p "$ANDROID_HOME/cmdline-tools"
+          curl -sSL https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -o cmdline-tools.zip
+          unzip -q cmdline-tools.zip -d "$ANDROID_HOME/cmdline-tools"
+          mv "$ANDROID_HOME/cmdline-tools/cmdline-tools" "$ANDROID_HOME/cmdline-tools/latest"
+          rm cmdline-tools.zip
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platform-tools" "platforms;android-34" "build-tools;34.0.0"
 
       - name: Instalar Gradle
         uses: gradle/actions/setup-gradle@v3
@@ -27,7 +34,7 @@ jobs:
           gradle-version: '8.4'
 
       - name: Compilar APK
-        run: gradle assembleDebug
+        run: gradle assembleDebug --no-daemon
 
       - name: Disponibilizar APK para Download
         uses: actions/upload-artifact@v4
