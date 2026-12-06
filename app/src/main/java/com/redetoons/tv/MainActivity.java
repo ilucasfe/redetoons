@@ -1,0 +1,202 @@
+package com.redetoons.tv;
+
+import android.annotation.SuppressLint;
+import android.graphics.Color;
+import android.os.Bundle;
+import android.os.SystemClock;
+import android.view.KeyEvent;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.WindowManager;
+import android.webkit.CookieManager;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
+import androidx.appcompat.app.AppCompatActivity;
+
+public class MainActivity extends AppCompatActivity {
+
+    private static final String TARGET_URL = "https://redetoons.co/";
+    private WebView webView;
+    private FrameLayout rootLayout;
+    private View customView;
+    private WebChromeClient.CustomViewCallback customViewCallback;
+
+    private View cursorView;
+    private float cursorX = 400f;
+    private float cursorY = 300f;
+    private static final float CURSOR_STEP = 35f;
+
+    @SuppressLint("SetJavaScriptEnabled")
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        hideSystemUI();
+
+        rootLayout = new FrameLayout(this);
+        rootLayout.setBackgroundColor(Color.BLACK);
+
+        webView = new WebView(this);
+        webView.setLayoutParams(new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+        ));
+
+        WebSettings settings = webView.getSettings();
+        settings.setJavaScriptEnabled(true);
+        settings.setDomStorageEnabled(true);
+        settings.setDatabaseEnabled(true);
+        settings.setMediaPlaybackRequiresUserGesture(false);
+        settings.setLoadWithOverviewMode(true);
+        settings.setUseWideViewPort(true);
+        settings.setAllowFileAccess(true);
+        settings.setJavaScriptCanOpenWindowsAutomatically(false);
+        settings.setSupportMultipleWindows(false);
+        settings.setUserAgentString("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36");
+
+        CookieManager.getInstance().setAcceptCookie(true);
+        CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true);
+
+        webView.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                String url = request.getUrl().toString();
+                if (url.contains("redetoons") || url.contains("player") || url.contains("embed")) {
+                    return false;
+                }
+                return true;
+            }
+        });
+
+        webView.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public void onShowCustomView(View view, CustomViewCallback callback) {
+                if (customView != null) {
+                    callback.onCustomViewHidden();
+                    return;
+                }
+                customView = view;
+                customViewCallback = callback;
+                webView.setVisibility(View.GONE);
+                cursorView.setVisibility(View.GONE);
+                rootLayout.addView(customView, new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT
+                ));
+                hideSystemUI();
+            }
+
+            @Override
+            public void onHideCustomView() {
+                if (customView == null) return;
+                rootLayout.removeView(customView);
+                customView = null;
+                customViewCallback.onCustomViewHidden();
+                webView.setVisibility(View.VISIBLE);
+                cursorView.setVisibility(View.VISIBLE);
+                hideSystemUI();
+            }
+        });
+
+        rootLayout.addView(webView);
+        setupVirtualCursor();
+        setContentView(rootLayout);
+
+        webView.loadUrl(TARGET_URL);
+    }
+
+    private void setupVirtualCursor() {
+        cursorView = new View(this);
+        int size = 28;
+        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(size, size);
+        cursorView.setLayoutParams(params);
+        cursorView.setBackgroundColor(Color.parseColor("#FF3B30"));
+        cursorView.setAlpha(0.85f);
+        cursorView.setX(cursorX);
+        cursorView.setY(cursorY);
+        rootLayout.addView(cursorView);
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        if (customView != null) {
+            if (event.getKeyCode() == KeyEvent.KEYCODE_BACK && event.getAction() == KeyEvent.ACTION_DOWN) {
+                webView.getWebChromeClient().onHideCustomView();
+                return true;
+            }
+            return super.dispatchKeyEvent(event);
+        }
+
+        if (event.getAction() == KeyEvent.ACTION_DOWN) {
+            int maxWidth = rootLayout.getWidth() > 0 ? rootLayout.getWidth() - 30 : 1280;
+            int maxHeight = rootLayout.getHeight() > 0 ? rootLayout.getHeight() - 30 : 720;
+
+            switch (event.getKeyCode()) {
+                case KeyEvent.KEYCODE_DPAD_UP:
+                    cursorY = Math.max(0, cursorY - CURSOR_STEP);
+                    updateCursorPosition();
+                    return true;
+                case KeyEvent.KEYCODE_DPAD_DOWN:
+                    cursorY = Math.min(maxHeight, cursorY + CURSOR_STEP);
+                    updateCursorPosition();
+                    return true;
+                case KeyEvent.KEYCODE_DPAD_LEFT:
+                    cursorX = Math.max(0, cursorX - CURSOR_STEP);
+                    updateCursorPosition();
+                    return true;
+                case KeyEvent.KEYCODE_DPAD_RIGHT:
+                    cursorX = Math.min(maxWidth, cursorX + CURSOR_STEP);
+                    updateCursorPosition();
+                    return true;
+                case KeyEvent.KEYCODE_DPAD_CENTER:
+                case KeyEvent.KEYCODE_ENTER:
+                    simulateTouch(cursorX + 14, cursorY + 14);
+                    return true;
+                case KeyEvent.KEYCODE_BACK:
+                    if (webView.canGoBack()) {
+                        webView.goBack();
+                        return true;
+                    }
+                    break;
+            }
+        }
+        return super.dispatchKeyEvent(event);
+    }
+
+    private void updateCursorPosition() {
+        cursorView.setX(cursorX);
+        cursorView.setY(cursorY);
+        if (cursorY >= rootLayout.getHeight() - 60) {
+            webView.scrollBy(0, 120);
+        } else if (cursorY <= 40) {
+            webView.scrollBy(0, -120);
+        }
+    }
+
+    private void simulateTouch(float x, float y) {
+        long downTime = SystemClock.uptimeMillis();
+        MotionEvent downEvent = MotionEvent.obtain(downTime, downTime, MotionEvent.ACTION_DOWN, x, y, 0);
+        MotionEvent upEvent = MotionEvent.obtain(downTime, downTime + 50, MotionEvent.ACTION_UP, x, y, 0);
+        webView.dispatchTouchEvent(downEvent);
+        webView.dispatchTouchEvent(upEvent);
+        downEvent.recycle();
+        upEvent.recycle();
+    }
+
+    private void hideSystemUI() {
+        getWindow().getDecorView().setSystemUiVisibility(
+                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                        | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                        | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                        | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                        | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                        | View.SYSTEM_UI_FLAG_FULLSCREEN
+        );
+    }
+}
