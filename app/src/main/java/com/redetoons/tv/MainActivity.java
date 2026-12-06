@@ -3,7 +3,9 @@ package com.redetoons.tv;
 import android.annotation.SuppressLint;
 import android.graphics.Color;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
@@ -15,10 +17,6 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 import androidx.appcompat.app.AppCompatActivity;
-import java.io.BufferedReader;
-import java.io.IOException;
-import java.io.InputStreamReader;
-import java.nio.charset.StandardCharsets;
 
 public class MainActivity extends AppCompatActivity {
 
@@ -27,7 +25,12 @@ public class MainActivity extends AppCompatActivity {
     private FrameLayout rootLayout;
     private View customView;
     private WebChromeClient.CustomViewCallback customViewCallback;
-    private String dpadScriptCache = null;
+
+    private View cursorView;
+    private float cursorX = 640f;
+    private float cursorY = 360f;
+    private static final float CURSOR_STEP = 38f;
+    private static final int CURSOR_SIZE = 44;
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
@@ -47,7 +50,6 @@ public class MainActivity extends AppCompatActivity {
         ));
         webView.setFocusable(true);
         webView.setFocusableInTouchMode(true);
-        webView.requestFocus();
 
         WebSettings settings = webView.getSettings();
         settings.setJavaScriptEnabled(true);
@@ -59,7 +61,7 @@ public class MainActivity extends AppCompatActivity {
         settings.setAllowFileAccess(true);
         settings.setJavaScriptCanOpenWindowsAutomatically(false);
         settings.setSupportMultipleWindows(false);
-        settings.setUserAgentString("Mozilla/5.0 (Linux; Android 12; Smart TV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36");
+        settings.setUserAgentString("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36");
 
         CookieManager.getInstance().setAcceptCookie(true);
         CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true);
@@ -73,12 +75,6 @@ public class MainActivity extends AppCompatActivity {
                 }
                 return true;
             }
-
-            @Override
-            public void onPageFinished(WebView view, String url) {
-                super.onPageFinished(view, url);
-                injectStreamingDpadScript();
-            }
         });
 
         webView.setWebChromeClient(new WebChromeClient() {
@@ -91,6 +87,7 @@ public class MainActivity extends AppCompatActivity {
                 customView = view;
                 customViewCallback = callback;
                 webView.setVisibility(View.GONE);
+                cursorView.setVisibility(View.GONE);
                 rootLayout.addView(customView, new FrameLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.MATCH_PARENT
@@ -105,40 +102,27 @@ public class MainActivity extends AppCompatActivity {
                 customView = null;
                 customViewCallback.onCustomViewHidden();
                 webView.setVisibility(View.VISIBLE);
-                webView.requestFocus();
+                cursorView.setVisibility(View.VISIBLE);
                 hideSystemUI();
             }
         });
 
         rootLayout.addView(webView);
+        setupVirtualCursor();
         setContentView(rootLayout);
 
         webView.loadUrl(TARGET_URL);
     }
 
-    private String loadDpadScript() {
-        if (dpadScriptCache != null) {
-            return dpadScriptCache;
-        }
-        StringBuilder sb = new StringBuilder();
-        try (BufferedReader reader = new BufferedReader(
-                new InputStreamReader(getAssets().open("tv_dpad.js"), StandardCharsets.UTF_8))) {
-            String line;
-            while ((line = reader.readLine()) != null) {
-                sb.append(line).append('\n');
-            }
-            dpadScriptCache = sb.toString();
-        } catch (IOException e) {
-            dpadScriptCache = "";
-        }
-        return dpadScriptCache;
-    }
-
-    private void injectStreamingDpadScript() {
-        String js = loadDpadScript();
-        if (!js.isEmpty()) {
-            webView.evaluateJavascript(js, null);
-        }
+    private void setupVirtualCursor() {
+        cursorView = new View(this);
+        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(CURSOR_SIZE, CURSOR_SIZE);
+        cursorView.setLayoutParams(params);
+        cursorView.setBackgroundResource(R.drawable.cursor_black_ball);
+        cursorView.setElevation(16f);
+        cursorView.setX(cursorX);
+        cursorView.setY(cursorY);
+        rootLayout.addView(cursorView);
     }
 
     @Override
@@ -152,25 +136,30 @@ public class MainActivity extends AppCompatActivity {
         }
 
         if (event.getAction() == KeyEvent.ACTION_DOWN) {
+            int maxWidth = rootLayout.getWidth() > 0 ? rootLayout.getWidth() - CURSOR_SIZE : 1240;
+            int maxHeight = rootLayout.getHeight() > 0 ? rootLayout.getHeight() - CURSOR_SIZE : 680;
+
             switch (event.getKeyCode()) {
                 case KeyEvent.KEYCODE_DPAD_UP:
-                    webView.evaluateJavascript("window.__rtMove && window.__rtMove('up');", null);
+                    cursorY = Math.max(0, cursorY - CURSOR_STEP);
+                    updateCursorPosition();
                     return true;
                 case KeyEvent.KEYCODE_DPAD_DOWN:
-                    webView.evaluateJavascript("window.__rtMove && window.__rtMove('down');", null);
+                    cursorY = Math.min(maxHeight, cursorY + CURSOR_STEP);
+                    updateCursorPosition();
                     return true;
                 case KeyEvent.KEYCODE_DPAD_LEFT:
-                    webView.evaluateJavascript("window.__rtMove && window.__rtMove('left');", null);
+                    cursorX = Math.max(0, cursorX - CURSOR_STEP);
+                    updateCursorPosition();
                     return true;
                 case KeyEvent.KEYCODE_DPAD_RIGHT:
-                    webView.evaluateJavascript("window.__rtMove && window.__rtMove('right');", null);
+                    cursorX = Math.min(maxWidth, cursorX + CURSOR_STEP);
+                    updateCursorPosition();
                     return true;
                 case KeyEvent.KEYCODE_DPAD_CENTER:
                 case KeyEvent.KEYCODE_ENTER:
-                    webView.evaluateJavascript(
-                            "if (!window.__rtClick || !window.__rtClick()) { " +
-                            "  const v = document.querySelector('video'); if (v) { v.paused ? v.play() : v.pause(); } " +
-                            "}", null);
+                    animateClickFeedback();
+                    simulateTouch(cursorX + (CURSOR_SIZE / 2f), cursorY + (CURSOR_SIZE / 2f));
                     return true;
                 case KeyEvent.KEYCODE_BACK:
                     if (webView.canGoBack()) {
@@ -181,6 +170,37 @@ public class MainActivity extends AppCompatActivity {
             }
         }
         return super.dispatchKeyEvent(event);
+    }
+
+    private void animateClickFeedback() {
+        cursorView.animate().cancel();
+        cursorView.setScaleX(0.78f);
+        cursorView.setScaleY(0.78f);
+        cursorView.animate()
+                .scaleX(1.0f)
+                .scaleY(1.0f)
+                .setDuration(130)
+                .start();
+    }
+
+    private void updateCursorPosition() {
+        cursorView.setX(cursorX);
+        cursorView.setY(cursorY);
+        if (cursorY >= rootLayout.getHeight() - 70) {
+            webView.scrollBy(0, 130);
+        } else if (cursorY <= 50) {
+            webView.scrollBy(0, -130);
+        }
+    }
+
+    private void simulateTouch(float x, float y) {
+        long downTime = SystemClock.uptimeMillis();
+        MotionEvent downEvent = MotionEvent.obtain(downTime, downTime, MotionEvent.ACTION_DOWN, x, y, 0);
+        MotionEvent upEvent = MotionEvent.obtain(downTime, downTime + 55, MotionEvent.ACTION_UP, x, y, 0);
+        webView.dispatchTouchEvent(downEvent);
+        webView.dispatchTouchEvent(upEvent);
+        downEvent.recycle();
+        upEvent.recycle();
     }
 
     private void hideSystemUI() {

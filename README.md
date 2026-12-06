@@ -1,3 +1,3 @@
 # RedeToons TV (Android / TV Box)
 
-Projeto Android (`v1.4`) com deteção ampliada de cards/filmes, clique reforçado por eventos de ponteiro/mouse e HUD de diagnóstico na tela da TV.
+Projeto Android (`v1.5`) com modo mouse pelo controle remoto usando uma bolinha preta elegante com contorno branco e animação de clique, além do ícone e banner **RT**.
