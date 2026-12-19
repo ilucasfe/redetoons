@@ -1,7 +1,9 @@
 package com.redetoons.tv;
 
 import android.annotation.SuppressLint;
+import android.content.SharedPreferences;
 import android.graphics.Color;
+import android.net.Uri;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.view.KeyEvent;
@@ -20,7 +22,11 @@ import androidx.appcompat.app.AppCompatActivity;
 
 public class MainActivity extends AppCompatActivity {
 
-    private static final String TARGET_URL = "https://redetoons.co/";
+    private static final String PREFS_NAME = "redetoons_prefs";
+    private static final String KEY_SAVED_URL = "saved_base_url";
+    private static final String DEFAULT_URL = "https://redetoons.co/";
+    private String currentBaseHost = "redetoons.co";
+
     private WebView webView;
     private FrameLayout rootLayout;
     private View customView;
@@ -31,6 +37,38 @@ public class MainActivity extends AppCompatActivity {
     private float cursorY = 360f;
     private static final float CURSOR_STEP = 38f;
     private static final int CURSOR_SIZE = 44;
+
+    private String getSavedUrl() {
+        SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+        String saved = prefs.getString(KEY_SAVED_URL, DEFAULT_URL);
+        Uri uri = Uri.parse(saved);
+        if (uri.getHost() != null && !uri.getHost().isEmpty()) {
+            currentBaseHost = uri.getHost().replaceFirst("^www\\.", "");
+        }
+        return saved;
+    }
+
+    private void saveUrl(String url) {
+        if (url == null || url.isEmpty()) return;
+        if (!url.startsWith("http://") && !url.startsWith("https://")) return;
+
+        Uri uri = Uri.parse(url);
+        String host = uri.getHost();
+        if (host == null || host.isEmpty()) return;
+
+        String lower = url.toLowerCase();
+        if (lower.contains("/embed") || lower.contains("player") || lower.contains("ads")) {
+            return;
+        }
+
+        currentBaseHost = host.replaceFirst("^www\\.", "");
+        String rootUrl = uri.getScheme() + "://" + uri.getHost() + "/";
+
+        getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+                .edit()
+                .putString(KEY_SAVED_URL, rootUrl)
+                .apply();
+    }
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
@@ -69,11 +107,40 @@ public class MainActivity extends AppCompatActivity {
         webView.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-                String url = request.getUrl().toString();
-                if (url.contains("redetoons") || url.contains("player") || url.contains("embed")) {
+                Uri uri = request.getUrl();
+                String scheme = uri.getScheme();
+                if (scheme == null || (!scheme.equals("http") && !scheme.equals("https"))) {
+                    return true;
+                }
+
+                String host = uri.getHost() != null ? uri.getHost().toLowerCase() : "";
+                String fullUrl = uri.toString().toLowerCase();
+
+                if (host.contains("redetoons")
+                        || host.contains(currentBaseHost)
+                        || fullUrl.contains("player")
+                        || fullUrl.contains("embed")) {
                     return false;
                 }
+
+                String path = uri.getPath() != null ? uri.getPath() : "";
+                if (path.isEmpty() || path.equals("/")) {
+                    return false;
+                }
+
                 return true;
+            }
+
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                super.onPageFinished(view, url);
+                saveUrl(url);
+            }
+
+            @Override
+            public void doUpdateVisitedHistory(WebView view, String url, boolean isReload) {
+                super.doUpdateVisitedHistory(view, url, isReload);
+                saveUrl(url);
             }
         });
 
@@ -111,7 +178,7 @@ public class MainActivity extends AppCompatActivity {
         setupVirtualCursor();
         setContentView(rootLayout);
 
-        webView.loadUrl(TARGET_URL);
+        webView.loadUrl(getSavedUrl());
     }
 
     private void setupVirtualCursor() {
