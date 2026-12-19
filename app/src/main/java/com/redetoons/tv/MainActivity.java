@@ -2,6 +2,7 @@ package com.redetoons.tv;
 
 import android.annotation.SuppressLint;
 import android.content.SharedPreferences;
+import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Bundle;
@@ -13,6 +14,7 @@ import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.webkit.CookieManager;
 import android.webkit.WebChromeClient;
+import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
@@ -26,6 +28,7 @@ public class MainActivity extends AppCompatActivity {
     private static final String KEY_SAVED_URL = "saved_base_url";
     private static final String DEFAULT_URL = "https://redetoons.co/";
     private String currentBaseHost = "redetoons.co";
+    private boolean fallbackAttempted = false;
 
     private WebView webView;
     private FrameLayout rootLayout;
@@ -48,6 +51,14 @@ public class MainActivity extends AppCompatActivity {
         return saved;
     }
 
+    private void clearSavedUrl() {
+        getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+                .edit()
+                .remove(KEY_SAVED_URL)
+                .apply();
+        currentBaseHost = "redetoons.co";
+    }
+
     private void saveUrl(String url) {
         if (url == null || url.isEmpty()) return;
         if (!url.startsWith("http://") && !url.startsWith("https://")) return;
@@ -57,7 +68,11 @@ public class MainActivity extends AppCompatActivity {
         if (host == null || host.isEmpty()) return;
 
         String lower = url.toLowerCase();
-        if (lower.contains("/embed") || lower.contains("player") || lower.contains("ads")) {
+        if (lower.contains("/embed")
+                || lower.contains("player")
+                || lower.contains("doubleclick")
+                || lower.contains("googlesyndication")
+                || lower.contains("adservice")) {
             return;
         }
 
@@ -113,22 +128,22 @@ public class MainActivity extends AppCompatActivity {
                     return true;
                 }
 
-                String host = uri.getHost() != null ? uri.getHost().toLowerCase() : "";
-                String fullUrl = uri.toString().toLowerCase();
-
-                if (host.contains("redetoons")
-                        || host.contains(currentBaseHost)
-                        || fullUrl.contains("player")
-                        || fullUrl.contains("embed")) {
-                    return false;
+                String lower = uri.toString().toLowerCase();
+                if (lower.contains("doubleclick.net")
+                        || lower.contains("googlesyndication.com")
+                        || lower.contains("popads")
+                        || lower.contains("exoclick")) {
+                    return true;
                 }
 
-                String path = uri.getPath() != null ? uri.getPath() : "";
-                if (path.isEmpty() || path.equals("/")) {
-                    return false;
-                }
+                // Permite redirecionamentos HTTP/HTTPS de troca de domínio e rotas internas
+                return false;
+            }
 
-                return true;
+            @Override
+            public void onPageStarted(WebView view, String url, Bitmap favicon) {
+                super.onPageStarted(view, url, favicon);
+                saveUrl(url);
             }
 
             @Override
@@ -141,6 +156,16 @@ public class MainActivity extends AppCompatActivity {
             public void doUpdateVisitedHistory(WebView view, String url, boolean isReload) {
                 super.doUpdateVisitedHistory(view, url, isReload);
                 saveUrl(url);
+            }
+
+            @Override
+            public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
+                super.onReceivedError(view, request, error);
+                if (request != null && request.isForMainFrame() && !fallbackAttempted) {
+                    fallbackAttempted = true;
+                    clearSavedUrl();
+                    view.loadUrl(DEFAULT_URL);
+                }
             }
         });
 
